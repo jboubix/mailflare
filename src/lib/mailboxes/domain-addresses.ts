@@ -6,6 +6,7 @@ import { normalizeRecipientLocalPart, parseRecipientAddress } from "@/lib/email/
 import type { MailboxDomainAddressInput } from "./domain-addresses-types";
 import type { CfEmailRoutingRuleChange } from "@/lib/cloudflare-api.types";
 import { isEmailRoutingAddressTaken } from "@/lib/cloudflare-api-error";
+import { newId } from "@/lib/ids";
 
 export async function getMailboxAliasAddresses(
 	db: AppDatabase,
@@ -138,7 +139,10 @@ export async function findAllDomainsMailboxFor(db: AppDatabase, mailboxId: strin
  * The addresses "Use all domains" adds on the owner's other domains are a
  * convenience: when one of them already belongs to another Cloudflare rule
  * (a forward set up outside Mailflare, say), that domain is skipped with a
- * warning and returned. The primary address and explicit aliases still fail.
+ * warning and returned. The skip is recorded as a disabled alias of this
+ * mailbox, which keeps the address out of its sender identities (see
+ * getMailboxDomainAddresses) and shows it on the mailbox's alias list.
+ * The primary address and enabled aliases still fail.
  */
 export async function ensureMailboxDomainRouting(
 	env: CloudflareEnv,
@@ -159,13 +163,14 @@ export async function ensureMailboxDomainRouting(
 		.limit(1);
 	if (!primaryDomain) return { skipped };
 	const availableDomains = await db
-		.select({ hostname: domains.hostname, zoneId: domains.zoneId, receivingProvider: domains.receivingProvider })
+		.select({ id: domains.id, hostname: domains.hostname, zoneId: domains.zoneId, receivingProvider: domains.receivingProvider })
 		.from(domains)
 		.where(eq(domains.userId, primaryDomain.userId));
 	const domainsByHostname = new Map(availableDomains.map((domain) => [domain.hostname.toLowerCase(), domain]));
 	const primaryAddress = `${mailbox.localPart}@${primaryDomain.hostname}`.toLowerCase();
-	const aliasAddresses = new Set(await getMailboxAliasAddresses(db, mailbox.id, true));
-	const isOptional = (address: string) => address !== primaryAddress && !aliasAddresses.has(address);
+	// Disabled aliases reject mail anyway, so another rule owning one is not an error.
+	const enabledAliasAddresses = new Set(await getMailboxAliasAddresses(db, mailbox.id));
+	const isOptional = (address: string) => address !== primaryAddress && !enabledAliasAddresses.has(address);
 
 	// Wait for every request before a caller rolls back a failed attempt.
 	const results = await Promise.allSettled(
@@ -185,6 +190,12 @@ export async function ensureMailboxDomainRouting(
 	);
 	const failure = results.find((result) => result.status === "rejected");
 	if (failure?.status === "rejected") throw failure.reason;
+	const exclusions = skipped.flatMap((address) => {
+		const domain = domainsByHostname.get(address.slice(address.lastIndexOf("@") + 1));
+		return domain ? [{ id: newId("als"), mailboxId: mailbox.id, domainId: domain.id, localPart: mailbox.localPart, enabled: false, masked: false }] : [];
+	});
+	// An existing alias row (this one from an earlier run, or another mailbox's) already keeps the address out.
+	for (const exclusion of exclusions) await db.insert(mailboxAliases).values(exclusion).onConflictDoNothing();
 	return { skipped };
 }
 

@@ -43,6 +43,7 @@ await build({
 			export * as dashboard from './src/app/api/mailboxes/route';
 			export * as api from './src/app/api/v1/mailboxes/utils';
 			export * as schema from './src/db/schema';
+			export * as addresses from './src/lib/mailboxes/domain-addresses';
 		`,
 		resolveDir: project,
 		loader: "ts",
@@ -63,7 +64,7 @@ await build({
 	logLevel: "silent",
 });
 
-const { dashboard, api, schema } = await import(pathToFileURL(join(temporary, "routes.mjs")).href);
+const { dashboard, api, schema, addresses } = await import(pathToFileURL(join(temporary, "routes.mjs")).href);
 
 const ZONES = { "d1": "z-dons", "d2": "z-lessdate", "d3": "z-kwiz" };
 const quote = (value) => `"${value.replaceAll('"', '""')}"`;
@@ -167,6 +168,11 @@ const apiCreate = (body) => api.POST(new Request("https://mail.test/api/v1/mailb
 	headers: { "Content-Type": "application/json" },
 	body: JSON.stringify({ domainId: "d1", ...body }),
 }));
+const storedAliases = () => sqlite.prepare("SELECT domain_id, local_part, enabled FROM mailbox_aliases ORDER BY domain_id").all().map((row) => ({ ...row }));
+const senderAddresses = async (id) => {
+	const [mailbox] = sqlite.prepare("SELECT id, domain_id, local_part, use_all_domains FROM mailboxes WHERE id = ?").all(id);
+	return addresses.getMailboxDomainAddresses(globalThis.mailboxCreateDb, { id: mailbox.id, domainId: mailbox.domain_id, localPart: mailbox.local_part, useAllDomains: !!mailbox.use_all_domains });
+};
 const storedMailboxes = () => sqlite.prepare("SELECT local_part, domain_id, use_all_domains FROM mailboxes ORDER BY local_part").all().map((row) => ({ ...row }));
 
 for (const [name, create] of [["dashboard", dashboardCreate], ["API", apiCreate]]) {
@@ -177,6 +183,8 @@ for (const [name, create] of [["dashboard", dashboardCreate], ["API", apiCreate]
 		const json = await response.json();
 		assert.equal(json.useAllDomains, false);
 		assert.deepEqual(json.skippedAddresses, []);
+		assert.deepEqual(storedAliases(), []);
+		assert.deepEqual(await senderAddresses(json.id), ["contact@dons.test"]);
 		assert.deepEqual(storedMailboxes(), [{ local_part: "contact", domain_id: "d1", use_all_domains: 0 }]);
 		assert.deepEqual(literals(ZONES.d1), ["contact@dons.test:worker"]);
 		assert.deepEqual(literals(ZONES.d2), ["contact@lessdate.test:forward"]);
@@ -198,6 +206,13 @@ for (const [name, create] of [["dashboard", dashboardCreate], ["API", apiCreate]
 		assert.ok(!requests.some((request) => request === `POST /zones/${ZONES.d2}/email/routing/rules`), "no doomed create is sent");
 		assert.equal(warnings.length, 1);
 		assert.match(warnings[0], /contact@lessdate\.test/);
+		// The skipped address is recorded as a disabled alias, so the mailbox cannot send as it.
+		assert.deepEqual(storedAliases(), [{ domain_id: "d2", local_part: "contact", enabled: 0 }]);
+		assert.deepEqual((await senderAddresses(json.id)).sort(), ["contact@dons.test", "contact@kwiz.test"]);
+		// Re-running the routing (a domain re-added, the mailbox edited) neither fails nor duplicates the record.
+		const again = await addresses.ensureMailboxDomainRouting({ CF_TOKEN: "token" }, globalThis.mailboxCreateDb, { id: json.id, domainId: "d1", localPart: "contact", useAllDomains: true });
+		assert.deepEqual(again.skipped, ["contact@lessdate.test"]);
+		assert.deepEqual(literals(ZONES.d2), ["contact@lessdate.test:forward"]);
 	});
 
 	test(`${name}: a conflict the listing missed (409 code 2014) also skips that domain`, async () => {
@@ -209,7 +224,9 @@ for (const [name, create] of [["dashboard", dashboardCreate], ["API", apiCreate]
 		};
 		const response = await create({ localPart: "contact", useAllDomains: true });
 		assert.ok(response.ok, await response.clone().text());
-		assert.deepEqual((await response.json()).skippedAddresses, ["contact@kwiz.test"]);
+		const json = await response.json();
+		assert.deepEqual(json.skippedAddresses, ["contact@kwiz.test"]);
+		assert.deepEqual((await senderAddresses(json.id)).sort(), ["contact@dons.test", "contact@lessdate.test"]);
 		assert.deepEqual(literals(ZONES.d1), ["contact@dons.test:worker"]);
 		assert.deepEqual(literals(ZONES.d2), ["contact@lessdate.test:worker"]);
 		assert.deepEqual(literals(ZONES.d3), ["contact@kwiz.test:forward"]);
@@ -223,6 +240,7 @@ for (const [name, create] of [["dashboard", dashboardCreate], ["API", apiCreate]
 		assert.match(error, /contact@dons\.test already has a Cloudflare Email Routing rule that does not deliver to mailflare/);
 		assert.match(error, /forward to owner@elsewhere\.test/);
 		assert.deepEqual(storedMailboxes(), []);
+		assert.deepEqual(storedAliases(), []);
 		assert.deepEqual(literals(ZONES.d1), ["contact@dons.test:forward"]);
 		assert.deepEqual(literals(ZONES.d2), [], "the rule created on another domain was rolled back");
 		assert.deepEqual(literals(ZONES.d3), [], "the rule created on another domain was rolled back");
