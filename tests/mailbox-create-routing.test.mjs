@@ -272,3 +272,15 @@ test("an existing Worker rule for the address is reused, not duplicated", async 
 	assert.deepEqual(literals(ZONES.d1), ["contact@dons.test:worker"]);
 	assert.ok(!requests.some((request) => request.startsWith("POST")));
 });
+
+test("a disabled alias that another rule now owns is skipped without recording a new exclusion", async () => {
+	const response = await dashboardCreate({ localPart: "contact", useAllDomains: true });
+	assert.ok(response.ok, await response.clone().text());
+	const { id } = await response.json();
+	sqlite.exec(`INSERT INTO mailbox_aliases(id, mailbox_id, domain_id, local_part, enabled, masked) VALUES ('a-sales', '${id}', 'd2', 'sales', 0, 0)`);
+	addRule(ZONES.d2, forward("sales@lessdate.test"));
+	const again = await addresses.ensureMailboxDomainRouting({ CF_TOKEN: "token" }, globalThis.mailboxCreateDb, { id, domainId: "d1", localPart: "contact", useAllDomains: true });
+	assert.deepEqual(again.skipped, ["sales@lessdate.test"]);
+	assert.deepEqual(storedAliases(), [{ domain_id: "d2", local_part: "sales", enabled: 0 }], "contact@lessdate.test is not excluded by mistake");
+	assert.deepEqual((await senderAddresses(id)).sort(), ["contact@dons.test", "contact@kwiz.test", "contact@lessdate.test"]);
+});

@@ -170,6 +170,7 @@ export async function ensureMailboxDomainRouting(
 	const primaryAddress = `${mailbox.localPart}@${primaryDomain.hostname}`.toLowerCase();
 	// Disabled aliases reject mail anyway, so another rule owning one is not an error.
 	const enabledAliasAddresses = new Set(await getMailboxAliasAddresses(db, mailbox.id));
+	const allAliasAddresses = new Set(await getMailboxAliasAddresses(db, mailbox.id, true));
 	const isOptional = (address: string) => address !== primaryAddress && !enabledAliasAddresses.has(address);
 
 	// Wait for every request before a caller rolls back a failed attempt.
@@ -190,9 +191,11 @@ export async function ensureMailboxDomainRouting(
 	);
 	const failure = results.find((result) => result.status === "rejected");
 	if (failure?.status === "rejected") throw failure.reason;
-	const exclusions = skipped.flatMap((address) => {
-		const domain = domainsByHostname.get(address.slice(address.lastIndexOf("@") + 1));
-		return domain ? [{ id: newId("als"), mailboxId: mailbox.id, domainId: domain.id, localPart: mailbox.localPart, enabled: false, masked: false }] : [];
+	// Only "use all domains" addresses need recording; a skipped disabled alias already has its row.
+	const exclusions = skipped.filter((address) => !allAliasAddresses.has(address)).flatMap((address) => {
+		const at = address.lastIndexOf("@");
+		const domain = domainsByHostname.get(address.slice(at + 1));
+		return domain ? [{ id: newId("als"), mailboxId: mailbox.id, domainId: domain.id, localPart: address.slice(0, at), enabled: false, masked: false }] : [];
 	});
 	// An existing alias row (this one from an earlier run, or another mailbox's) already keeps the address out.
 	for (const exclusion of exclusions) await db.insert(mailboxAliases).values(exclusion).onConflictDoNothing();
