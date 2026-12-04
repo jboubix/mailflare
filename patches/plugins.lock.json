@@ -1,0 +1,123 @@
+{
+	"plugin-app-booking": {
+		"version": "1.1.0",
+		"sha256": "f29ad3f79af49e94e594002dbd4d06d7ad77884e02a6112d24ab3a910d90a7f9"
+	},
+	"plugin-app-calendar": {
+		"version": "1.1.1",
+		"sha256": "83961561ecad86f72e64cb891b3d1efc1841aa456c8435fd62bb14614c390cde"
+	},
+	"plugin-app-calls": {
+		"version": "1.0.2",
+		"sha256": "8737a73210f79fa3767e0fa2e77a0f28a48fd1c9650fccd7b3d1dac36b2e9828"
+	},
+	"plugin-app-contacts": {
+		"version": "1.1.0",
+		"sha256": "516c33bdbfcb540e43739d278b249fdd5c747d1a7680f6b2fe85acb39220d86d"
+	},
+	"plugin-app-drive": {
+		"version": "1.1.0",
+		"sha256": "52dd803c6cc540d3cc23247e8be7ce2204df7e0468d05207ac8ec13b7a820e2b"
+	},
+	"plugin-app-email": {
+		"version": "1.1.1",
+		"sha256": "70667c42d04d270f7e53797dff09acdec82052439d537e1b4d634b45550ed832",
+		"patched": "72729506f0e772ec09b4af116b9481d06b8263a39c79fe90ff3a0f037f765137"
+	},
+	"plugin-app-launcher": {
+		"version": "1.0.2",
+		"sha256": "210609db580d1aa8f07edca0b7cc17a2a2e8b2ab225b619ac50a2999f729ca0d"
+	},
+	"plugin-calls-cloudflare": {
+		"version": "1.0.2",
+		"sha256": "8a7055ff920019a728dc37a2f394acdead70331518cf54b3e018e54b0a93526c"
+	},
+	"plugin-calls-jitsi": {
+		"version": "1.0.2",
+		"sha256": "e044089193ccc3a1b65a4ae29da427999dcde8696b207408023b256a03b1fd95"
+	},
+	"plugin-db-d1": {
+		"version": "1.0.2",
+		"sha256": "808b12deb5ae0b3a100a2424fab8cec2d4aa4e2d7d0c592135146a26e541dedf"
+	},
+	"plugin-db-libsql": {
+		"version": "1.0.2",
+		"sha256": "1b06a83bc1f1eccb626e33c8ad0c322538dcb68feeb347f2250383c7b29c139e"
+	},
+	"plugin-db-mysql": {
+		"version": "1.0.2",
+		"sha256": "3ef328b2e33679643e0326c1c56beb3541addc7ed507856174116ced70924d96"
+	},
+	"plugin-db-neon": {
+		"version": "1.0.2",
+		"sha256": "1aaff66a4c4097c9b4c34c5e268e32ab7ead2e08a56612d5471f358bbb72f257"
+	},
+	"plugin-db-pglite": {
+		"version": "1.0.2",
+		"sha256": "53a45bbcf796698ca6d836f82748d160a0435ef2d5b939c25be90f2c22f88b39"
+	},
+	"plugin-db-planetscale": {
+		"version": "1.0.2",
+		"sha256": "1a3ae223ea674d06e696b8f19bd60ea912a1b9a78d2acf58aced0293fd9e080c"
+	},
+	"plugin-db-postgres": {
+		"version": "1.0.2",
+		"sha256": "ef0a75d75ff7597fade03c6742decf5931ecdd43a0a34cfcd7b67f76deee455f"
+	},
+	"plugin-db-postgres-js": {
+		"version": "1.0.2",
+		"sha256": "5ce0d2ba4ce7644c8d0c0fbc60200c16d7bbde6179051cb49de372f5ef2daf71"
+	},
+	"plugin-email-client": {
+		"version": "1.1.0",
+		"sha256": "b403a4181eae9194bfcfec22fa6992d61b80ed700b7aac82574ec2c3f16f52e7"
+	},
+	"plugin-email-cloudflare": {
+		"version": "1.0.2",
+		"sha256": "4916b1bfb7a657214d5bfc784334453a736fa446435ab8fdec01c3c7cb8bafc3"
+	},
+	"plugin-email-imap": {
+		"version": "1.0.2",
+		"sha256": "fec503b9b542b51f9140724f6a6cf6b25a9cde952c154e6110b0bb16cc187fbb"
+	},
+	"plugin-email-notes": {
+		"version": "1.0.0",
+		"sha256": "30f157ba74c78d6038e94790db0d08dec5cd023cbe81f02f7162d33eb8c61ab6"
+	},
+	"plugin-email-resend": {
+		"version": "1.0.2",
+		"sha256": "bc9337fbb2c8815abd83e86564c95f28431659831b5fa7488283bd910e89c44d"
+	},
+	"plugin-email-ses": {
+		"version": "1.0.2",
+		"sha256": "c96fdbbbc61e1f9014e870369e5b18fd17da3715152f37d08a04000d75a63552"
+	},
+	"plugin-email-smtp": {
+		"version": "1.0.2",
+		"sha256": "1604bf82e16a667fa52c178d4cc17696f323d28d25b704b82ab7e4fbab578ced"
+	},
+	"plugin-email-spamlite": {
+		"version": "0.1.0",
+		"sha256": "705c89f1e5b32307556a9e7bff4ffdde7a34f888f480f19cfefc79deff432483"
+	},
+	"plugin-email-spamml": {
+		"version": "0.2.1",
+		"sha256": "170d65d90febffc0b68e5865fd7518bfa4d703119090bee3c3191d2ec7f87b0e"
+	},
+	"plugin-email-tracking": {
+		"version": "1.1.0",
+		"sha256": "b3ac4aed39831979a96e4a156783af60300e9308a8a5d71fe139500e0307825a"
+	},
+	"plugin-email-unified-inbox": {
+		"version": "1.0.2",
+		"sha256": "a75aeac410fade4daa7f7313c340a0823e9a2484159b845f1e96c7c7c1e79231"
+	},
+	"plugin-storage-r2": {
+		"version": "1.0.2",
+		"sha256": "4dc4791cb340f6098614f6a21c90fc62c1ad373fcd58efb72b760976bf7aff4d"
+	},
+	"plugin-storage-s3": {
+		"version": "0.1.0",
+		"sha256": "75b49718e95727ecc77a5f275bf46d210e6c6b1cbf63f40771ccb2b1d25c21f3"
+	}
+}

@@ -1,0 +1,111 @@
+diff --git a/src/pages/(admin)/mailboxes/page.tsx b/src/pages/(admin)/mailboxes/page.tsx
+index b152f50..3bd4511 100644
+--- a/src/pages/(admin)/mailboxes/page.tsx
++++ b/src/pages/(admin)/mailboxes/page.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+ import { cn } from "@mailflare/plugin-sdk/host/lib/utils";
+-import { PageHeader, EmptyState, Panel } from "@mailflare/plugin-sdk/host/design-system";
++import { Checkbox, InfoRow, PageHeader, EmptyState, Panel } from "@mailflare/plugin-sdk/host/design-system";
+ import { SettingsPage } from "@mailflare/plugin-sdk/host/components/settings/settings-page";
+ import { mobilePrimaryActionClass } from "@mailflare/plugin-sdk/host/components/page-header-utils";
+ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+@@ -44,6 +44,8 @@ export default function MailboxesPage() {
+ 	const [domainId, setDomainId] = useState("");
+ 	const [ownerUserId, setOwnerUserId] = useState("");
+ 	const [mailboxType, setMailboxType] = useState<"personal" | "shared">("personal");
++	// Off by default: a new mailbox only receives on the domain picked below.
++	const [useAllDomains, setUseAllDomains] = useState(false);
+ 	const [createOpen, setCreateOpen] = useState(false);
+ 
+ 	const account = useQuery({
+@@ -106,6 +108,7 @@ export default function MailboxesPage() {
+ 					localPart,
+ 					displayName: displayName.trim(),
+ 					type: mailboxType,
++					useAllDomains,
+ 				}),
+ 			});
+ 			const json = (await res.json()) as { id?: string; error?: string };
+@@ -114,6 +117,7 @@ export default function MailboxesPage() {
+ 			setLocalPart("");
+ 			setDomainId("");
+ 			setOwnerUserId("");
++			setUseAllDomains(false);
+ 			return json.id;
+ 		},
+ 		onSuccess: (mailboxId) => {
+@@ -236,6 +240,18 @@ export default function MailboxesPage() {
+ 							</Select>
+ 						</div>
+ 					</div>
++					<InfoRow asChild>
++						<label>
++							<Checkbox
++								checked={useAllDomains}
++								onChange={(event) => setUseAllDomains(event.target.checked)}
++							/>
++							<span>
++								<span className="block text-sm font-medium text-fg">{t("aliases.useAll")}</span>
++								<span className="mt-1 block text-sm text-fg-muted">{t("mailbox.useAllHint")}</span>
++							</span>
++						</label>
++					</InfoRow>
+ 					{create.isError && (
+ 						<p role="alert" className="text-sm text-red-600">{(create.error as Error).message}</p>
+ 					)}
+diff --git a/src/routes/mailboxes/route.ts b/src/routes/mailboxes/route.ts
+index c283174..c126f50 100644
+--- a/src/routes/mailboxes/route.ts
++++ b/src/routes/mailboxes/route.ts
+@@ -18,6 +18,7 @@ import { tracksAccountIdentity } from "@mailflare/plugin-sdk/host/lib/profile/id
+ import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+ import { listVerifiedSendAsAddresses } from "@mailflare/plugin-sdk/host/lib/send-as/service";
+ import { recordActivity } from "@mailflare/plugin-sdk/host/lib/activity/record";
++import { rollbackEmailRoutingRuleChanges } from "@mailflare/plugin-sdk/host/lib/cloudflare-api";
+ 
+ async function getHandler(request: Request) {
+ 	const env = getEnv();
+@@ -110,6 +111,7 @@ async function postHandler(request: Request) {
+ 	}
+ 
+ 	const id = newId("mbx");
++	const useAllDomains = parsed.data.useAllDomains ?? false;
+ 	await db.insert(mailboxes).values({
+ 		id,
+ 		userId: ownerUserId,
+@@ -117,12 +119,22 @@ async function postHandler(request: Request) {
+ 		localPart,
+ 		displayName: parsed.data.displayName,
+ 		type: mailboxType,
++		useAllDomains,
+ 	});
+ 	await setDefaultPromotions(db, id);
++	const changes: NonNullable<Parameters<typeof ensureMailboxDomainRouting>[3]> = [];
++	let skippedAddresses: string[] = [];
+ 	try {
+-		await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains: true });
++		({ skipped: skippedAddresses } = await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains }, changes));
+ 	} catch (err) {
+-		await db.delete(mailboxes).where(eq(mailboxes.id, id));
++		// Undo the rules this attempt created on other domains, or every retry leaves more behind.
++		const cleanup = await Promise.allSettled([
++			rollbackEmailRoutingRuleChanges(env, changes),
++			db.delete(mailboxes).where(eq(mailboxes.id, id)),
++		]);
++		if (cleanup.some((result) => result.status === "rejected")) {
++			return NextResponse.json({ error: "Mailbox creation failed and cleanup could not finish. Check the mailbox and Cloudflare routing before retrying." }, { status: 502 });
++		}
+ 		const message = err instanceof Error ? err.message : "Failed to create Cloudflare routing rule";
+ 		return NextResponse.json({ error: message }, { status: 502 });
+ 	}
+@@ -141,6 +153,8 @@ async function postHandler(request: Request) {
+ 		id,
+ 		address,
+ 		type: mailboxType,
++		useAllDomains,
++		skippedAddresses,
+ 	});
+ }
+ 
