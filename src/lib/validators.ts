@@ -263,6 +263,8 @@ export const mailboxSchema = z.object({
 	localPart: z.string().min(1).max(64).regex(/^[a-zA-Z0-9._%-]+$/, "Names cannot contain +, which is reserved for tags (name+tag@)"),
 	displayName: z.string().optional(),
 	type: z.enum(["personal", "shared"]).optional(),
+	/** Also receive this username on every other active domain. Off unless asked for. */
+	useAllDomains: z.boolean().optional(),
 });
 
 export const updateManagedAccountSchema = z.object({

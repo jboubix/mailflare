@@ -9,6 +9,8 @@ import { authenticateAdminApiKey, canShareAdminMailboxes } from "@/lib/api/admin
 import { newId } from "@/lib/ids";
 import { mailboxSchema } from "@/lib/validators";
 import { ensureMailboxDomainRouting } from "@/lib/mailboxes/domain-addresses";
+import { rollbackEmailRoutingRuleChanges } from "@/lib/cloudflare-api";
+import type { CfEmailRoutingRuleChange } from "@/lib/cloudflare-api.types";
 import { normalizeRecipientLocalPart } from "@/lib/email/recipient-address";
 
 export async function GET(request: Request) {
@@ -53,12 +55,22 @@ export async function POST(request: Request) {
 	if (domainMailboxes.some((row) => normalizeRecipientLocalPart(row.localPart) === normalized)) return NextResponse.json({ error: "Mailbox already exists" }, { status: 409 });
 	if (domainAliases.some((row) => normalizeRecipientLocalPart(row.localPart) === normalized)) return NextResponse.json({ error: "An alias already uses this address" }, { status: 409 });
 	const id = newId("mbx");
-	await db.insert(mailboxes).values({ id, userId: ownerUserId, domainId: domain.id, localPart, displayName: parsed.data.displayName, type: mailboxType });
+	const useAllDomains = parsed.data.useAllDomains ?? false;
+	await db.insert(mailboxes).values({ id, userId: ownerUserId, domainId: domain.id, localPart, displayName: parsed.data.displayName, type: mailboxType, useAllDomains });
+	const changes: CfEmailRoutingRuleChange[] = [];
+	let skippedAddresses: string[] = [];
 	try {
-		await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains: true });
+		({ skipped: skippedAddresses } = await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains }, changes));
 	} catch (error) {
-		await db.delete(mailboxes).where(eq(mailboxes.id, id));
+		// Undo the rules this attempt created on other domains, or every retry leaves more behind.
+		const cleanup = await Promise.allSettled([
+			rollbackEmailRoutingRuleChanges(env, changes),
+			db.delete(mailboxes).where(eq(mailboxes.id, id)),
+		]);
+		if (cleanup.some((result) => result.status === "rejected")) {
+			return NextResponse.json({ error: "Mailbox creation failed and cleanup could not finish. Check the mailbox and Cloudflare routing before retrying." }, { status: 502 });
+		}
 		return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to create Cloudflare routing rule" }, { status: 502 });
 	}
-	return NextResponse.json({ id, address: `${localPart}@${domain.hostname}`, type: mailboxType }, { status: 201 });
+	return NextResponse.json({ id, address: `${localPart}@${domain.hostname}`, type: mailboxType, useAllDomains, skippedAddresses }, { status: 201 });
 }

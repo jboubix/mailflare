@@ -15,6 +15,7 @@ import { normalizeRecipientLocalPart } from "@mailflare/plugin-sdk/host/lib/emai
 import { ensurePersonalMailbox } from "./utils";
 import { tracksAccountIdentity } from "@mailflare/plugin-sdk/host/lib/profile/identity-utils";
 import { appGate } from "@mailflare/plugin-sdk/host/lib/apps/gate";
+import { rollbackEmailRoutingRuleChanges } from "@mailflare/plugin-sdk/host/lib/cloudflare-api";
 
 async function getHandler(request: Request) {
 	const env = getEnv();
@@ -105,6 +106,7 @@ async function postHandler(request: Request) {
 	}
 
 	const id = newId("mbx");
+	const useAllDomains = parsed.data.useAllDomains ?? false;
 	await db.insert(mailboxes).values({
 		id,
 		userId: ownerUserId,
@@ -112,11 +114,21 @@ async function postHandler(request: Request) {
 		localPart,
 		displayName: parsed.data.displayName,
 		type: mailboxType,
+		useAllDomains,
 	});
+	const changes: NonNullable<Parameters<typeof ensureMailboxDomainRouting>[3]> = [];
+	let skippedAddresses: string[] = [];
 	try {
-		await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains: true });
+		({ skipped: skippedAddresses } = await ensureMailboxDomainRouting(env, db, { id, domainId: domain.id, localPart, useAllDomains }, changes));
 	} catch (err) {
-		await db.delete(mailboxes).where(eq(mailboxes.id, id));
+		// Undo the rules this attempt created on other domains, or every retry leaves more behind.
+		const cleanup = await Promise.allSettled([
+			rollbackEmailRoutingRuleChanges(env, changes),
+			db.delete(mailboxes).where(eq(mailboxes.id, id)),
+		]);
+		if (cleanup.some((result) => result.status === "rejected")) {
+			return NextResponse.json({ error: "Mailbox creation failed and cleanup could not finish. Check the mailbox and Cloudflare routing before retrying." }, { status: 502 });
+		}
 		const message = err instanceof Error ? err.message : "Failed to create Cloudflare routing rule";
 		return NextResponse.json({ error: message }, { status: 502 });
 	}
@@ -133,6 +145,8 @@ async function postHandler(request: Request) {
 		id,
 		address,
 		type: mailboxType,
+		useAllDomains,
+		skippedAddresses,
 	});
 }
 

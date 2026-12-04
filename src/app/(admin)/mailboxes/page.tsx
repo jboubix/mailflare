@@ -11,6 +11,7 @@ import { Plus } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useSettingsModal } from "@/components/settings/settings-modal-context";
 import { Button } from "@/components/ui/button";
+import { Checkbox, InfoRow } from "@/design-system";
 import {
 	Dialog,
 	DialogContent,
@@ -51,6 +52,8 @@ export default function MailboxesPage() {
 	const [domainId, setDomainId] = useState("");
 	const [ownerUserId, setOwnerUserId] = useState("");
 	const [mailboxType, setMailboxType] = useState<"personal" | "shared">("personal");
+	// Off by default: a new mailbox only receives on the domain picked below.
+	const [useAllDomains, setUseAllDomains] = useState(false);
 	const [createOpen, setCreateOpen] = useState(false);
 
 	const account = useQuery({
@@ -113,6 +116,7 @@ export default function MailboxesPage() {
 					localPart,
 					displayName: displayName.trim(),
 					type: mailboxType,
+					useAllDomains,
 				}),
 			});
 			const json = (await res.json()) as { id?: string; error?: string };
@@ -121,6 +125,7 @@ export default function MailboxesPage() {
 			setLocalPart("");
 			setDomainId("");
 			setOwnerUserId("");
+			setUseAllDomains(false);
 			return json.id;
 		},
 		onSuccess: (mailboxId) => {
@@ -239,6 +244,18 @@ export default function MailboxesPage() {
 									</Select>
 								</div>
 							</div>
+							<InfoRow asChild>
+								<label>
+									<Checkbox
+										checked={useAllDomains}
+										onChange={(event) => setUseAllDomains(event.target.checked)}
+									/>
+									<span>
+										<span className="block text-sm font-medium text-fg">{t("aliases.useAll")}</span>
+										<span className="mt-1 block text-sm text-fg-muted">{t("mailbox.useAllHint")}</span>
+									</span>
+								</label>
+							</InfoRow>
 							{create.isError && (
 								<p role="alert" className="text-sm text-red-600">{(create.error as Error).message}</p>
 							)}

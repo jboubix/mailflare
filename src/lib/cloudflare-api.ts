@@ -13,7 +13,7 @@ import {
 	getCloudflareAuthHint,
 	getEmailWorkerName,
 } from "@/lib/cloudflare-api-utils";
-import { CloudflareApiError } from "@/lib/cloudflare-api-error";
+import { CloudflareApiError, EMAIL_ROUTING_DUPLICATE_RULE_CODE } from "@/lib/cloudflare-api-error";
 import { getZoneLookupCandidates } from "@/lib/domains/utils";
 export type { CfDnsRecord } from "@/lib/cloudflare-api.types";
 
@@ -242,13 +242,31 @@ function isWorkerRouteForAddress(
 	normalizedAddress: string,
 	workerName: string,
 ): boolean {
-	const routesAddress = rule.matchers?.some(
-		(matcher) => matcher.type === "literal" && matcher.field === "to" && matcher.value?.toLowerCase() === normalizedAddress,
-	);
+	const routesAddress = routesLiteralAddress(rule, normalizedAddress);
 	const sendsToWorker = rule.actions?.some(
 		(action) => action.type === "worker" && (action.value?.length ? action.value.includes(workerName) : true),
 	);
 	return Boolean(routesAddress && sendsToWorker);
+}
+
+function routesLiteralAddress(rule: CfEmailRoutingRule, normalizedAddress: string): boolean {
+	return Boolean(rule.matchers?.some(
+		(matcher) => matcher.type === "literal" && matcher.field === "to" && matcher.value?.toLowerCase() === normalizedAddress,
+	));
+}
+
+function describeRuleActions(rule: CfEmailRoutingRule): string {
+	const actions = (rule.actions ?? []).map((action) => action.value?.length ? `${action.type} to ${action.value.join(", ")}` : action.type);
+	return actions.length ? actions.join("; ") : "no action";
+}
+
+function emailRoutingAddressTakenError(zoneId: string, address: string, rule: CfEmailRoutingRule, workerName: string) {
+	return new CloudflareApiError(
+		`${address} already has a Cloudflare Email Routing rule that does not deliver to ${workerName} (${describeRuleActions(rule)}). Remove or change that rule in the Cloudflare dashboard, then try again.`,
+		409,
+		`/zones/${zoneId}/email/routing/rules`,
+		[{ code: EMAIL_ROUTING_DUPLICATE_RULE_CODE, message: "Duplicated Zone rule" }],
+	);
 }
 
 /** One rules listing per zone, shared by the calls of a single operation. */
@@ -280,6 +298,13 @@ export async function ensureEmailRoutingRuleToWorker(
 	const existing = rules.find((rule) => isWorkerRouteForAddress(rule, normalized, workerName));
 
 	if (existing?.enabled) return existing;
+	if (!existing) {
+		// Cloudflare allows one rule per literal address. A rule that sends it
+		// elsewhere (a forward, a drop, another Worker) would make the create
+		// below fail with 409/2014; say which address is taken instead.
+		const taken = rules.find((rule) => routesLiteralAddress(rule, normalized));
+		if (taken) throw emailRoutingAddressTakenError(zoneId, normalized, taken, workerName);
+	}
 	if (existing?.id) {
 		changes?.push({ zoneId, ruleId: existing.id, previous: existing });
 		return cfRequest<CfEmailRoutingRule>(
