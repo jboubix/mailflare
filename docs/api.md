@@ -175,7 +175,7 @@ Accounts need a Pro or Team license; shared mailboxes need Team. A key reaches o
 | `accounts` | `GET /api/v1/accounts/[id]` | Get |
 | `accounts` | `PATCH /api/v1/accounts/[id]` | `{ name, role, disabled, canManageMailboxes, calendarEnabled?, driveEnabled?, forwardingEmail?, password? }` |
 | `mailboxes` | `GET /api/v1/mailboxes` | List |
-| `mailboxes` | `POST /api/v1/mailboxes` | `{ domainId, localPart, displayName?, type?, ownerUserId? }` |
+| `mailboxes` | `POST /api/v1/mailboxes` | `{ domainId, localPart, displayName?, type?, ownerUserId?, useAllDomains? }` (see below) |
 | `mailboxes` | `GET`/`PATCH /api/v1/mailboxes/[id]` | Get; update |
 | `mailboxes` | `DELETE /api/v1/mailboxes/[id]` | Delete (409 for the primary admin's primary mailbox) |
 | `storage` | `GET /api/v1/storage` | `{ storage: { provider, configured, bucket, endpoint }, warning }`; no credentials |
@@ -204,6 +204,14 @@ This creates `sam@example.com` with alias `sales@example.net`. For MCP, pass it 
 - Alias domains must be active and yours. Duplicates are refused, including dot and plus variants.
 - An alias shares the mailbox's mail and sending rights.
 - Creation is all-or-nothing. If Cloudflare routing fails, changes are rolled back; the response says if you must check by hand.
+
+### Create a mailbox
+
+`POST /api/v1/mailboxes` (and MCP `manage_mailboxes` with `action: "create"`) creates one address, `localPart@` the domain of `domainId`.
+
+- **`useAllDomains` defaults to `false` here**, unlike accounts: the mailbox receives only on its own domain. Pass `true` to also receive the username on your other active domains.
+- With `useAllDomains: true`, a domain where the address already has another Cloudflare Email Routing rule (a forward, for example) is skipped and listed in `skippedAddresses`. The same conflict on the mailbox's own domain fails the request with `502` and names the rule.
+- If routing fails, the rules created by the attempt are removed and the mailbox is not kept.
 
 ### Masked addresses
 

@@ -5,6 +5,7 @@ import { deleteEmailRoutingRuleForAddress, ensureEmailRoutingRuleToWorker, type 
 import { normalizeRecipientLocalPart, parseRecipientAddress } from "@/lib/email/recipient-address";
 import type { MailboxDomainAddressInput } from "./domain-addresses-types";
 import type { CfEmailRoutingRuleChange } from "@/lib/cloudflare-api.types";
+import { isEmailRoutingAddressTaken } from "@/lib/cloudflare-api-error";
 
 export async function getMailboxAliasAddresses(
 	db: AppDatabase,
@@ -132,28 +133,39 @@ export async function findAllDomainsMailboxFor(db: AppDatabase, mailboxId: strin
 	return null;
 }
 
+/**
+ * Creates the Worker routing rule of every address the mailbox receives on.
+ * The addresses "Use all domains" adds on the owner's other domains are a
+ * convenience: when one of them already belongs to another Cloudflare rule
+ * (a forward set up outside Mailflare, say), that domain is skipped with a
+ * warning and returned. The primary address and explicit aliases still fail.
+ */
 export async function ensureMailboxDomainRouting(
 	env: CloudflareEnv,
 	db: AppDatabase,
 	mailbox: MailboxDomainAddressInput,
 	changes?: CfEmailRoutingRuleChange[],
 	ruleCache: EmailRoutingRuleCache = new Map(),
-): Promise<void> {
+): Promise<{ skipped: string[] }> {
+	const skipped: string[] = [];
 	// Cloudflare rules exist for disabled aliases too: the worker rejects their
 	// mail so disabling does not need a routing change, and re-enabling is free.
 	const addresses = await getMailboxDomainAddresses(db, mailbox, true);
-	if (addresses.length === 0) return;
+	if (addresses.length === 0) return { skipped };
 	const [primaryDomain] = await db
-		.select({ userId: domains.userId })
+		.select({ userId: domains.userId, hostname: domains.hostname })
 		.from(domains)
 		.where(eq(domains.id, mailbox.domainId))
 		.limit(1);
-	if (!primaryDomain) return;
+	if (!primaryDomain) return { skipped };
 	const availableDomains = await db
 		.select({ hostname: domains.hostname, zoneId: domains.zoneId, receivingProvider: domains.receivingProvider })
 		.from(domains)
 		.where(eq(domains.userId, primaryDomain.userId));
 	const domainsByHostname = new Map(availableDomains.map((domain) => [domain.hostname.toLowerCase(), domain]));
+	const primaryAddress = `${mailbox.localPart}@${primaryDomain.hostname}`.toLowerCase();
+	const aliasAddresses = new Set(await getMailboxAliasAddresses(db, mailbox.id, true));
+	const isOptional = (address: string) => address !== primaryAddress && !aliasAddresses.has(address);
 
 	// Wait for every request before a caller rolls back a failed attempt.
 	const results = await Promise.allSettled(
@@ -161,11 +173,19 @@ export async function ensureMailboxDomainRouting(
 			const hostname = address.slice(address.lastIndexOf("@") + 1);
 			const domain = domainsByHostname.get(hostname);
 			// Worker routes only matter when Cloudflare is what receives this domain's mail.
-			if (domain && domain.receivingProvider === "cloudflare") await ensureEmailRoutingRuleToWorker(env, domain.zoneId, address, changes, ruleCache);
+			if (!domain || domain.receivingProvider !== "cloudflare") return;
+			try {
+				await ensureEmailRoutingRuleToWorker(env, domain.zoneId, address, changes, ruleCache);
+			} catch (error) {
+				if (!isOptional(address) || !isEmailRoutingAddressTaken(error)) throw error;
+				console.warn(`Skipping ${address}: another Cloudflare Email Routing rule already handles it`, error instanceof Error ? error.message : error);
+				skipped.push(address);
+			}
 		}),
 	);
 	const failure = results.find((result) => result.status === "rejected");
 	if (failure?.status === "rejected") throw failure.reason;
+	return { skipped };
 }
 
 export async function removeMailboxDomainRouting(
