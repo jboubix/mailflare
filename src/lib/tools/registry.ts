@@ -5,7 +5,9 @@ import { z } from "zod";
 import type { SessionUser } from "@/lib/auth/types";
 import type { McpPrincipal } from "@/lib/mcp/types";
 import { activePlugins } from "@/lib/apps/registers";
-import { ToolFailure } from "./errors";
+import { isEmailAppOn } from "@/lib/apps/mail-app";
+import { readAttachmentTool } from "@/lib/mcp/attachment-tool";
+import { ToolFailure, ToolFile } from "./errors";
 import type { ToolRunContext } from "./types";
 import { recordToolActivity, recordToolCall } from "@/lib/activity/ai";
 
@@ -49,12 +51,21 @@ function audit(principal: McpPrincipal, tool: string, mailboxId?: string) {
 	console.info(JSON.stringify({ audit: "mcp", tool, userId: principal.user.id, mailboxId }));
 }
 
+/**
+ * What MCP offers: the plugins' tools, plus the system's own `read_attachment`, which the Email app offers in the
+ * chat only. An Email release that offers `read_attachment` over MCP itself replaces it.
+ */
+async function mcpTools(env: CloudflareEnv, user: SessionUser): Promise<ToolEntry[]> {
+	const tools = (await activeTools(env, user)).filter((tool) => tool.mcp);
+	const replaced = tools.some((tool) => (tool.mcp!.name ?? tool.name) === readAttachmentTool.name);
+	return replaced || !(await isEmailAppOn(env)) ? tools : [...tools, readAttachmentTool];
+}
+
 /** Registers the plugin tools offered over MCP. Scope and mailbox checks happen here, before a tool runs. */
 export async function registerPluginMcpTools(server: McpServer, env: CloudflareEnv, principal: McpPrincipal, baseUrl: string, authorization: string): Promise<void> {
 	if (!principal.scopes.some((scope) => scope.startsWith("mcp:"))) return;
-	for (const tool of await activeTools(env, principal.user)) {
-		const mcp = tool.mcp;
-		if (!mcp) continue;
+	for (const tool of await mcpTools(env, principal.user)) {
+		const mcp = tool.mcp!;
 		const name = mcp.name ?? tool.name;
 		const base = tool.inputSchema as z.ZodObject<z.ZodRawShape>;
 		const inputSchema = mcp.mailbox ? z.object({ mailboxId: z.string().min(1), ...base.shape }) : base;
@@ -74,7 +85,9 @@ export async function registerPluginMcpTools(server: McpServer, env: CloudflareE
 				const result = await run(tool)(context, args);
 				await recordToolCall(env, principal.user.id, "mcp", name);
 				await recordToolActivity(env, principal.user.id, "mcp", name, args, result);
-				return output(mcp.untrusted ? untrusted(result) : result);
+				const data = result instanceof ToolFile ? result.data : result;
+				const answer = output(mcp.untrusted ? untrusted(data) : data);
+				return result instanceof ToolFile ? { ...answer, content: [...answer.content, { type: "resource" as const, resource: result.resource }] } : answer;
 			} catch (error) {
 				if (error instanceof ToolFailure) return output({ error: error.message, ...error.data }, true);
 				return output({ error: error instanceof Error ? error.message : "Tool failed" }, true);

@@ -92,7 +92,7 @@ Nothing happens until you press **Approve**. Permissions are checked again then.
 
 | Permission | Tools |
 | --- | --- |
-| Read | `list_mailboxes`, `list_emails`, `search_emails`, `get_email`, `get_thread`, `list_templates`, `get_template`, `get_scheduled_send`, `list_conversation_notes` |
+| Read | `list_mailboxes`, `list_emails`, `search_emails`, `get_email`, `get_thread`, `read_attachment`, `list_templates`, `get_template`, `get_scheduled_send`, `list_conversation_notes` |
 | Draft | `draft_email`, `draft_reply`, `update_draft`, `discard_draft`, `cancel_scheduled_send` (also needs a sending right on the mailbox) |
 | Organize | `mark_email_read`, `move_email`, `move_emails`, `add_conversation_note`, `update_conversation_note`, `delete_conversation_note` |
 | Request send | `request_send`, `get_send_request` |
@@ -100,6 +100,7 @@ Nothing happens until you press **Approve**. Permissions are checked again then.
 - Template tools return only templates saved under the key's mailboxes.
 - Use `update_draft`, then `request_send`, for immediate or scheduled delivery. Attachments are copied from emails in the allowed mailbox; add local files in the composer.
 - `list_emails` pages with a cursor. Omit `cursor` (or use `null`) first, then pass the returned `nextCursor` with the same mailbox and folder. `null` means the end. A cursor is a message ID; an invalid one returns retry instructions.
+- `read_attachment` returns one attachment of an email as the original file, of any type, up to 5 MB. Take `emailId` and `attachmentId` from `get_email`. The answer has the file's name, type and size as JSON, then the file as an MCP embedded resource (Base64 `blob`). Mailflare does not convert, open or scan it: treat it as untrusted.
 - An agent can also be told about new mail by polling: see [New mail events](mcp-events.md).
 
 ### Calendar tools
