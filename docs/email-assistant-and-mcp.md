@@ -100,6 +100,7 @@ Nothing happens until you press **Approve**. Permissions are checked again then.
 - Template tools return only templates saved under the key's mailboxes.
 - Use `update_draft`, then `request_send`, for immediate or scheduled delivery. Attachments are copied from emails in the allowed mailbox; add local files in the composer.
 - `list_emails` pages with a cursor. Omit `cursor` (or use `null`) first, then pass the returned `nextCursor` with the same mailbox and folder. `null` means the end. A cursor is a message ID; an invalid one returns retry instructions.
+- An agent can also be told about new mail by polling: see [New mail events](mcp-events.md).
 
 ### Calendar tools
 

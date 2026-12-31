@@ -34,6 +34,7 @@ Guides for setting up and running Mailflare. Looking for how to use the app? See
 ## Features
 
 - [Email assistant and MCP](email-assistant-and-mcp.md)
+- [New mail events for agents](mcp-events.md)
 - [Promotions and subscriptions](promotions.md)
 - [Importing from Google Takeout](import.md)
 
